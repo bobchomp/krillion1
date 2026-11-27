@@ -7,5 +7,6 @@
   "d1_databases": [{ "binding": "DB", "database_name": "openkrillion", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "openkrillion-assets" }],
   "vars": { "SITE_URL": "http://localhost:3051", "REFERENCE_SYNC": "false", "LOCAL_DEVELOPMENT": "true" },
+  "triggers": { "crons": ["5 4 * * *", "5 5 * * *"] },
   "observability": { "enabled": true }
 }

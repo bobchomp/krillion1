@@ -97,3 +97,15 @@ test('SSR SEO exposes an expandable guide, correct canonical and no crawler-spec
 test('public docs GET and HEAD are readable UTF-8 and not SPA HTML',async()=>{
   const s=service();for(const path of Object.keys(documents()))for(const method of ['GET','HEAD']){const r=await worker.fetch(new Request('http://localhost:3051'+path,{method}),s.env,{});assert.equal(r.status,200);assert.match(r.headers.get('Content-Type'),/text\/plain; charset=utf-8/);const body=await r.text();if(method==='HEAD')assert.equal(body,'');else{assert.ok(body.startsWith('# OpenKrillion'));assert.ok(!body.includes('<!doctype html>'));}}s.env.DB.close();
 });
+
+test('scheduled sync is skipped when REFERENCE_SYNC is not enabled', async () => {
+  const realFetch = globalThis.fetch; let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error('should not fetch'); };
+  try {
+    const waits = [];
+    await worker.scheduled({}, { REFERENCE_SYNC: 'false' }, { waitUntil: p => waits.push(p) });
+    await Promise.all(waits);
+    assert.equal(called, false);
+    assert.equal(waits.length, 0);
+  } finally { globalThis.fetch = realFetch; }
+});
