@@ -23,7 +23,7 @@ Daily resets at midnight America/New_York. Practice is separate. Guest settings 
 - [Report a problem](https://github.com/VulcanEon/openkrillion.com-service/issues)
 
 ## Limits
-No generative model, credits, payment flow, themed packs, user login or official affiliation. The public source ships a small independently assembled sample bank. Runtime reference snapshots are separate from the MIT application license.
+No generative model, credits, payment flow, themed packs, user login or official affiliation. The public source ships a small independently assembled sample bank. Runtime reference snapshots are separate from the MIT application licence.
 
 These documents are rendered from the same public product configuration used by the website. Changes take effect on deployment. External AI links only prefill a public question and may require a provider account; answers and indexing are not guaranteed.
 
@@ -58,16 +58,16 @@ No generative AI model is available or called by this game. The models.md filena
 - Six rarity tiers
 - Typo correction with confirmation
 - Animated ocean descent
-- Synthesized sound effects
+- Synthesised sound effects
 - Score and depth report
 - Answer review
 - Local history and streaks
 - Shareable results
-- Low-power and colorblind modes
+- Low-power and colour-blind modes
 
 Gameplay language: English. Help and AI questions: English and Chinese.
 
-Answers are validated server-side against prepared entries, with normalization, known aliases and conservative typo correction. Reference answer snapshots may differ from the original game in aliases or subsequent edits. Daily reference synchronization uses public endpoints, caches the snapshot in D1, and falls back to a clearly identified sample practice bank when unavailable.
+Answers are validated server-side against prepared entries, with normalisation, known aliases and conservative typo correction. Reference answer snapshots may differ from the original game in aliases or subsequent edits. Daily reference synchronisation uses public endpoints, caches the snapshot in D1, and falls back to a clearly identified sample practice bank when unavailable.
 
 No accounts, multiplayer, themed packs, checkout or cross-device account sync is implemented. Practice does not change the daily score or streak.
 

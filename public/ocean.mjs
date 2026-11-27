@@ -8,7 +8,7 @@ const landmarks=[[60,'light begins to fade','L'],[200,'most sunlight stops here'
 function seed(n){const v=Math.sin(n*127.1+311.7)*43758.5453123;return v-Math.floor(v);}
 // Per-frame caches: identical output, fewer string builds and canvas state parses on slow devices.
 const rgbCache=new Map(),rgb=([r,g,b])=>{const key=r*65536+g*256+b;let v=rgbCache.get(key);if(!v)rgbCache.set(key,v=`rgb(${r},${g},${b})`);return v;};
-const depthLabels=new Map(),depthLabel=d=>{let v=depthLabels.get(d);if(!v)depthLabels.set(d,v=d===0?'0m':`-${d.toLocaleString()}m`);return v;};
+const depthLabels=new Map(),depthLabel=d=>{let v=depthLabels.get(d);if(!v)depthLabels.set(d,v=d===0?'0m':`-${d.toLocaleString('en-GB')}m`);return v;};
 const plankton=Array.from({length:220},(_,i)=>({x:seed(i+91),y:seed(i+331),speed:1+seed(i)*4,size:seed(i+20)>.8?2:1,style:`rgba(190,224,248,${.08+seed(i+2)*.26})`}));
 export class Ocean {
   constructor(canvas,mascot){
