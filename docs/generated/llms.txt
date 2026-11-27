@@ -10,7 +10,7 @@ Seven open-answer prompts, a 3-second preview, and 25 seconds per answer. Prepar
 
 Choose Begin Descent, read the category, type an answer, press Enter or Dive, confirm a proposed correction if shown, then continue. After round seven, Surface opens the score report and accepted-answer review.
 
-Daily resets at midnight America/New_York. Practice is separate. Guest settings and history have a device-local copy; random browser identifiers and completed game records are held by this service. Comparisons use this site's players only.
+Daily resets at midnight America/New_York. Guest settings and history have a device-local copy; random browser identifiers and completed game records are held by this service. Comparisons use this site's players only.
 
 ## Pages
 - [Play and expandable guide](https://krillion.rossmackenzie.co.uk/)

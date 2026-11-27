@@ -5,7 +5,7 @@ const base=process.argv[2]||'http://localhost:3051',out=process.argv[3]||'output
 const browser=await chromium.launch({headless:true,channel:'chrome'}),context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),page=await context.newPage(),errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 try{
- await page.goto(base+'/?test=1');await page.waitForFunction(()=>window.render_game_to_text);await page.locator('#practice-btn').click();
+ await page.goto(base+'/?test=1&practice');await page.waitForFunction(()=>window.render_game_to_text);await page.locator('#start-btn').click({force:true});
  const answers=['Mashed potatoes','Bass','Adrian Peterson','Tungsten','Ghost station','France','Great Lakes Avengers'];
  for(let i=0;i<7;i++){
   await page.waitForFunction(()=>JSON.parse(window.render_game_to_text()).phase==='preview');if(local)await page.evaluate(()=>window.advanceTime(3100));await page.waitForFunction(()=>JSON.parse(window.render_game_to_text()).phase==='answering');await page.waitForTimeout(700);

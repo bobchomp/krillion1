@@ -2,7 +2,7 @@
 
 Canonical: https://krillion.rossmackenzie.co.uk/pricing.md
 
-Current implemented daily and practice games: 0 USD. Free to play.
+Current implemented daily game: 0 USD. Free to play.
 
 No checkout, subscription, credit balance, or paid unlock is implemented in this release.
 
