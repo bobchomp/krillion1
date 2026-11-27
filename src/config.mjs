@@ -1,5 +1,5 @@
 export const SITE = {
-  name: 'OpenKrillion', origin: 'https://openkrillion.com',
+  name: 'OpenKrillion', origin: 'https://krillion.rossmackenzie.co.uk',
   repository: 'https://github.com/VulcanEon/openkrillion.com-service',
   description: 'Play Krillion online with OpenKrillion, an independent open-source daily trivia game. Seven prompts, 25 seconds each. Think rare, dive deeper, and share your score.',
   title: 'Krillion Game — Play Free Daily Trivia | OpenKrillion',

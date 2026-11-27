@@ -1,6 +1,6 @@
 # OpenKrillion 🦐
 
-An independent, open-source daily rare-answer trivia game. Play at **[openkrillion.com](https://openkrillion.com)**.
+An independent, open-source daily rare-answer trivia game. Play at **[krillion.rossmackenzie.co.uk](https://krillion.rossmackenzie.co.uk)**.
 
 Seven prompts, 25 seconds each. Familiar answers float; rare answers descend. This release includes the home scene, all seven rounds, answer correction and rejection, six rarity tiers, animated descent, synthesized audio, surfacing, results, answer review, sharing, practice, settings, dive buddies, and a browser logbook.
 

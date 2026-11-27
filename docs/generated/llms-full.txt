@@ -2,7 +2,7 @@
 
 > An independent open-source Krillion-inspired daily trivia game. Not affiliated with the original Krillion service.
 
-Canonical: https://openkrillion.com/
+Canonical: https://krillion.rossmackenzie.co.uk/
 Source code (MIT): https://github.com/VulcanEon/openkrillion.com-service
 
 ## Play
@@ -13,13 +13,13 @@ Choose Begin Descent, read the category, type an answer, press Enter or Dive, co
 Daily resets at midnight America/New_York. Practice is separate. Guest settings and history have a device-local copy; random browser identifiers and completed game records are held by this service. Comparisons use this site's players only.
 
 ## Pages
-- [Play and expandable guide](https://openkrillion.com/)
-- [Chinese help and AI questions](https://openkrillion.com/?lang=zh)
-- [Privacy](https://openkrillion.com/privacy)
-- [About](https://openkrillion.com/about)
-- [Pricing](https://openkrillion.com/pricing.md)
-- [Capabilities](https://openkrillion.com/models.md)
-- [Full reference](https://openkrillion.com/llms-full.txt)
+- [Play and expandable guide](https://krillion.rossmackenzie.co.uk/)
+- [Chinese help and AI questions](https://krillion.rossmackenzie.co.uk/?lang=zh)
+- [Privacy](https://krillion.rossmackenzie.co.uk/privacy)
+- [About](https://krillion.rossmackenzie.co.uk/about)
+- [Pricing](https://krillion.rossmackenzie.co.uk/pricing.md)
+- [Capabilities](https://krillion.rossmackenzie.co.uk/models.md)
+- [Full reference](https://krillion.rossmackenzie.co.uk/llms-full.txt)
 - [Report a problem](https://github.com/VulcanEon/openkrillion.com-service/issues)
 
 ## Limits
@@ -31,7 +31,7 @@ These documents are rendered from the same public product configuration used by 
 
 # OpenKrillion pricing
 
-Canonical: https://openkrillion.com/pricing.md
+Canonical: https://krillion.rossmackenzie.co.uk/pricing.md
 
 Current implemented daily and practice games: 0 USD. Free to play.
 
@@ -41,14 +41,14 @@ The game has 7 prompts, 25 seconds per answer and a maximum of 700 points. Each 
 
 No payment is collected, so no payment refund workflow exists. External AI providers may have their own plans and policies. Third-party hosting costs are not player prices.
 
-Privacy: https://openkrillion.com/privacy
+Privacy: https://krillion.rossmackenzie.co.uk/privacy
 Source: https://github.com/VulcanEon/openkrillion.com-service
 
 ---
 
 # OpenKrillion models and game capabilities
 
-Canonical: https://openkrillion.com/models.md
+Canonical: https://krillion.rossmackenzie.co.uk/models.md
 
 No generative AI model is available or called by this game. The models.md filename follows the agent documentation convention; this is a trivia game, not an AI generation workspace.
 
@@ -71,5 +71,5 @@ Answers are validated server-side against prepared entries, with normalization, 
 
 No accounts, multiplayer, themed packs, checkout or cross-device account sync is implemented. Practice does not change the daily score or streak.
 
-Play: https://openkrillion.com/
-Pricing: https://openkrillion.com/pricing.md
+Play: https://krillion.rossmackenzie.co.uk/
+Pricing: https://krillion.rossmackenzie.co.uk/pricing.md
