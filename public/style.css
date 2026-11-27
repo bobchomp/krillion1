@@ -120,7 +120,7 @@ body[data-tier="tooclever"][data-phase="plunge"] .mascot img{animation:buddy-fai
 .result-score span{font-size:14px;color:var(--cyan)}
 .distribution{margin:12px 0 36px;min-height:158px}
 .distribution svg{display:block;width:100%;height:auto;font-family:VT323,monospace}
-.distribution p{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);line-height:1.5;margin:4px 0 0}
+.distribution p{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);line-height:1.5;margin:4px 0 0}.distribution p.note{text-transform:none;letter-spacing:.04em;color:var(--muted);font-size:14px;margin-top:6px}
 .results .rule{font-size:13px;line-height:1.5;letter-spacing:.14em;margin:36px 0 16px}
 .rule:after{height:0;border-top:1px dashed #7d93b833;background:none}
 .dive-chart{height:240px;display:block;border:0;background:none;margin:12px 0 54px;padding:0;position:relative}

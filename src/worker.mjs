@@ -5,6 +5,8 @@ import { DEMO } from './demo.mjs';
 import { TIERS, normalize, matchAnswer, etDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
 const cache = new Map();
+const REFERENCE_HEADERS = { 'User-Agent': 'OpenKrillion/1.0 (+https://krillion.rossmackenzie.co.uk/about)' };
+const ESTIMATE_MAX_AGE = 3600000, OWN_POPULATION_MIN = 50;
 const json = (data, status = 200, extra = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...extra } });
 const fail = (message, status = 400) => json({ error: message }, status);
 const playerId = request => request.headers.get('Cookie')?.match(/(?:^|;\s*)ok_player=([a-f0-9-]{36})/)?.[1];
@@ -23,8 +25,8 @@ export function validateReference(today, reveal, date) {
 }
 export async function syncPuzzle(env, date = etDate()) {
   const [t, r] = await Promise.all([
-    fetch('https://krillion.io/api/today', { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'OpenKrillion/1.0 (+https://krillion.rossmackenzie.co.uk/about)' } }),
-    fetch(`https://krillion.io/api/reveal?date=${date}`, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'OpenKrillion/1.0 (+https://krillion.rossmackenzie.co.uk/about)' } }),
+    fetch('https://krillion.io/api/today', { signal: AbortSignal.timeout(12000), headers: REFERENCE_HEADERS }),
+    fetch(`https://krillion.io/api/reveal?date=${date}`, { signal: AbortSignal.timeout(12000), headers: REFERENCE_HEADERS }),
   ]);
   if (!t.ok || !r.ok) throw new Error('Reference service unavailable');
   const puzzle = validateReference(await t.json(), await r.json(), date);
@@ -32,6 +34,52 @@ export async function syncPuzzle(env, date = etDate()) {
   if (env.BUCKET) await env.BUCKET.put(`puzzles/${date}.json`, JSON.stringify(puzzle), { httpMetadata: { contentType: 'application/json' } });
   cache.set(date, puzzle);
   return puzzle;
+}
+// Estimates the 0-700 score distribution from krillion.io's per-question answer counts.
+// Missed answers are not reported and each player's rounds are treated as independent,
+// so the result runs higher and narrower than the true distribution.
+export function estimateDistribution(puzzle, popularity) {
+  let total = new Map([[0, 1]]), answers = 0;
+  for (const prompt of puzzle.prompts) {
+    const scores = new Map();
+    for (const a of prompt.answers) for (const key of [a.answer, ...(a.aliases || [])]) scores.set(normalize(key), TIERS[a.tier].score);
+    const counts = popularity?.prompts?.[prompt.id];
+    if (!counts || typeof counts !== 'object') throw new Error('Missing answer popularity for ' + prompt.id);
+    const round = new Map(); let n = 0;
+    for (const [answer, count] of Object.entries(counts)) {
+      const score = scores.get(normalize(answer));
+      if (score === undefined || !Number.isFinite(count) || count <= 0) continue;
+      round.set(score, (round.get(score) || 0) + count); n += count;
+    }
+    if (!n) throw new Error('Empty answer popularity for ' + prompt.id);
+    answers = Math.max(answers, n);
+    const next = new Map();
+    for (const [a, pa] of total) for (const [b, nb] of round) next.set(a + b, (next.get(a + b) || 0) + pa * nb / n);
+    total = next;
+  }
+  const scores = Array(141).fill(0);
+  for (const [score, p] of total) scores[Math.min(140, Math.round(score / 5))] += p;
+  return { scores: scores.map(p => +p.toFixed(8)), answers };
+}
+async function populationEstimate(env, puzzle, date) {
+  if (env.REFERENCE_SYNC !== 'true' || puzzle.sample) return null;
+  const read = () => env.DB.prepare('SELECT fetched_at,scores,answers FROM population_estimates WHERE date=?').bind(date).first();
+  const row = await read();
+  if (row && (date !== etDate() || Date.now() - row.fetched_at < ESTIMATE_MAX_AGE)) return row.scores ? { scores: JSON.parse(row.scores), answers: row.answers } : null;
+  // Claim the refresh first so concurrent result screens do not all call the reference service.
+  await env.DB.prepare('INSERT INTO population_estimates(date,fetched_at) VALUES(?,?) ON CONFLICT(date) DO UPDATE SET fetched_at=excluded.fetched_at').bind(date, Date.now()).run();
+  try {
+    const response = await fetch(`https://krillion.io/api/answer-popularity?date=${date}`, { signal: AbortSignal.timeout(6000), headers: REFERENCE_HEADERS });
+    if (!response.ok) throw new Error('Answer popularity unavailable (' + response.status + ')');
+    const data = await response.json();
+    if (data?.date !== date) throw new Error('Answer popularity date mismatch');
+    const estimate = estimateDistribution(puzzle, data);
+    await env.DB.prepare('UPDATE population_estimates SET scores=?,answers=?,as_of=? WHERE date=?').bind(JSON.stringify(estimate.scores), estimate.answers, typeof data.asOf === 'string' ? data.asOf.slice(0, 40) : null, date).run();
+    return estimate;
+  } catch (e) {
+    console.warn('Population estimate failed:', e.message);
+    return row?.scores ? { scores: JSON.parse(row.scores), answers: row.answers } : null;
+  }
 }
 async function puzzleFor(env, date) {
   if (cache.has(date)) return cache.get(date);
@@ -81,8 +129,17 @@ async function api(request, env, url) {
     const own = await state(env, run);
     const others = population.filter(p => p.id !== run.id);
     const dist = Array.from({ length: 71 }, () => 0);
+    const prompts = puzzle.prompts.map(p => ({ ...p, answers: p.answers.map(a => ({ ...a, score: TIERS[a.tier].score })).sort((a,b) => b.score - a.score || a.answer.localeCompare(b.answer)) }));
+    if (run.mode === 'daily' && others.length < OWN_POPULATION_MIN) {
+      const estimate = await populationEstimate(env, puzzle, run.date).catch(e => { console.warn('Population estimate failed:', e.message); return null; });
+      if (estimate) {
+        estimate.scores.forEach((p, i) => { dist[Math.min(70, Math.floor(i / 2))] += p; });
+        const below = estimate.scores.reduce((sum, p, i) => i * 5 < own.score ? sum + p : sum, 0);
+        return json({ prompts, population: others.length, estimate: { answers: estimate.answers, source: 'krillion.io answer popularity' }, betterThan: Math.min(99, Math.max(1, Math.round(below * 100))), dist: dist.map(p => +p.toFixed(6)) });
+      }
+    }
     others.forEach(p => dist[Math.min(70, Math.floor(p.score / 10))]++);
-    return json({ prompts: puzzle.prompts.map(p => ({ ...p, answers: p.answers.map(a => ({ ...a, score: TIERS[a.tier].score })).sort((a,b) => b.score - a.score || a.answer.localeCompare(b.answer)) })), population: others.length, betterThan: others.length >= 5 ? Math.round(others.filter(p => p.score < own.score).length / others.length * 100) : null, dist });
+    return json({ prompts, population: others.length, betterThan: others.length >= 5 ? Math.round(others.filter(p => p.score < own.score).length / others.length * 100) : null, dist });
   }
   if (request.method !== 'POST') return fail('Unknown endpoint.', 404);
   if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return fail('Cross-origin requests are not accepted.', 403);

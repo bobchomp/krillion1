@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import worker, { validateReference } from '../src/worker.mjs';
+import worker, { validateReference, estimateDistribution } from '../src/worker.mjs';
 import { DEMO } from '../src/demo.mjs';
 import { SITE } from '../src/config.mjs';
 import { documents, aiLinks } from '../src/docs.mjs';
@@ -13,6 +13,7 @@ function database(){
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_pause.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0003_population_estimates.sql',import.meta.url),'utf8'));
   const prepare=sql=>({
     bind(...args){
       const s=db.prepare(sql);
@@ -108,4 +109,54 @@ test('scheduled sync is skipped when REFERENCE_SYNC is not enabled', async () =>
     assert.equal(called, false);
     assert.equal(waits.length, 0);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('answer popularity is converted into a 0-700 score distribution', () => {
+  const puzzle = { prompts: [
+    { id: 'p1', answers: [{ answer: 'Lion', tier: 'plankton' }, { answer: 'Ibex', tier: 'rare', aliases: ['Alpine ibex'] }] },
+    { id: 'p2', answers: [{ answer: 'Gnocchi', tier: 'plankton' }] },
+  ] };
+  const e = estimateDistribution(puzzle, { prompts: { p1: { lion: 2, 'Alpine ibex': 1, Ibex: 1, 'Not an answer': 50 }, p2: { Gnocchi: 7 } } });
+  assert.equal(e.answers, 7);
+  assert.equal(e.scores.length, 141);
+  assert.equal(e.scores[4], 0.5);   // 10 + 10
+  assert.equal(e.scores[14], 0.5);  // 60 + 10
+  assert.throws(() => estimateDistribution(puzzle, { prompts: { p1: { Lion: 1 } } }));
+});
+
+test('review uses a labelled krillion.io estimate until the day has its own players, and caches it hourly', async () => {
+  const realNow = Date.now, realFetch = globalThis.fetch;
+  const playDay = async (iso, popularity) => {
+    const fixed = Date.parse(iso); Date.now = () => fixed;
+    const date = etDate(fixed), s = service(); s.env.REFERENCE_SYNC = 'true';
+    await s.env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)').bind(date, 500, 'Reference snapshot from krillion.io', JSON.stringify({ ...DEMO, date, dayNumber: 500, source: 'Reference snapshot from krillion.io' })).run();
+    const calls = [];
+    globalThis.fetch = async url => { calls.push(String(url)); return popularity ? Response.json({ date, asOf: new Date(fixed).toISOString(), prompts: popularity }) : new Response('blocked', { status: 403 }); };
+    const { body: game } = await s.call('/api/start', {});
+    for (let i = 0; i < 7; i++) {
+      await s.call('/api/answer', { runId: game.runId, round: i, answer: DEMO.prompts[i].answers.find(a => a.tier === 'krillion').answer, confirm: true });
+      if (i < 6) await s.call('/api/next', { runId: game.runId });
+    }
+    return { s, game, calls, review: () => s.call('/api/review?run=' + game.runId) };
+  };
+  try {
+    const popularity = Object.fromEntries(DEMO.prompts.map(p => [p.id, { [p.answers.find(a => a.tier === 'plankton').answer]: 1000 }]));
+    const day = await playDay('2030-03-14T18:00:00Z', popularity);
+    const first = await day.review();
+    assert.equal(first.status, 200);
+    assert.equal(first.body.estimate.answers, 1000);
+    assert.equal(first.body.betterThan, 99);
+    assert.ok(Math.abs(first.body.dist[7] - 1) < 1e-6);
+    assert.match(day.calls[0], /^https:\/\/krillion\.io\/api\/answer-popularity\?date=2030-03-14$/);
+    await day.review();
+    assert.equal(day.calls.length, 1, 'a fresh estimate is reused within the hour');
+    day.s.env.DB.close();
+
+    const blocked = await playDay('2030-03-15T18:00:00Z', null);
+    const fallback = await blocked.review();
+    assert.equal(fallback.status, 200);
+    assert.equal(fallback.body.estimate, undefined);
+    assert.equal(fallback.body.betterThan, null);
+    blocked.s.env.DB.close();
+  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
 });

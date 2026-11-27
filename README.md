@@ -36,7 +36,7 @@ Cloudflare Worker: server timing, matching, scoring, ownership
  puzzles, runs, answers    snapshots + public asset namespace
 ```
 
-The server owns the score and round deadline. The essential `ok_player` cookie is HttpOnly, SameSite=Lax, and Secure over HTTPS. Answers are hidden until the dive is completed. Population comparisons use this service's completed daily dives, not the original game's player statistics. A small timed-submission network grace period does not allow late manual requests to revive a round.
+The server owns the score and round deadline. The essential `ok_player` cookie is HttpOnly, SameSite=Lax, and Secure over HTTPS. Answers are hidden until the dive is completed. Population comparisons use this service's completed daily dives. While a reference-synced day has fewer than 50 of them, `/api/review` instead returns an estimate computed from `https://krillion.io/api/answer-popularity` (refreshed at most hourly, cached in the `population_estimates` table, labelled as an estimate in the UI); it ignores missed answers and assumes rounds are independent, so it runs high and narrow. A small timed-submission network grace period does not allow late manual requests to revive a round.
 
 `src/config.mjs` holds public product facts. The Worker renders `/llms.txt`, `/pricing.md`, `/models.md`, and `/llms-full.txt` from those same facts; `npm run build` also generates matching checked-in documentation snapshots. There are no AI models, paid plans, credits, subscriptions, account login, or multiplayer in this release.
 
