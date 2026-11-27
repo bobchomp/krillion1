@@ -160,3 +160,29 @@ test('review uses a labelled krillion.io estimate until the day has its own play
     blocked.s.env.DB.close();
   } finally { Date.now = realNow; globalThis.fetch = realFetch; }
 });
+
+test('admin stats are hidden without the token and count daily players only', async () => {
+  const s = service();
+  assert.equal((await s.call('/api/admin/stats')).status, 404);
+  s.env.ADMIN_TOKEN = 'secret-token';
+  assert.equal((await s.call('/api/admin/stats', undefined, { Authorization: 'Bearer wrong' })).status, 404);
+  const { body: game } = await s.call('/api/start', {});
+  for (let i = 0; i < 7; i++) {
+    await s.call('/api/answer', { runId: game.runId, round: i, answer: DEMO.prompts[i].answers.find(a => a.tier === 'krillion').answer, confirm: true });
+    if (i < 6) await s.call('/api/next', { runId: game.runId });
+  }
+  await s.call('/api/start', { practice: true });
+  const stats = await s.call('/api/admin/stats', undefined, { Authorization: 'Bearer secret-token' });
+  assert.equal(stats.status, 200);
+  assert.deepEqual(stats.body.totals, { allTime: 1, last7Days: 1, last30Days: 1 });
+  assert.deepEqual(stats.body.days[0], { date: etDate(), players: 1, finished: 1, averageScore: 700, newPlayers: 1, returningPlayers: 0 });
+  s.env.DB.close();
+});
+
+test('Cloudflare Web Analytics loads only when a valid token is configured in production', () => {
+  const beacon = 'static.cloudflareinsights.com/beacon.min.js';
+  assert.ok(!homePage('en', {}).includes(beacon));
+  assert.ok(!homePage('en', { CF_ANALYTICS_TOKEN: '0123456789abcdef0123456789abcdef', LOCAL_DEVELOPMENT: 'true' }).includes(beacon));
+  assert.ok(!homePage('en', { CF_ANALYTICS_TOKEN: '"><script>alert(1)</script>' }).includes(beacon));
+  assert.ok(homePage('en', { CF_ANALYTICS_TOKEN: '0123456789abcdef0123456789abcdef' }).includes(`data-cf-beacon='{"token":"0123456789abcdef0123456789abcdef"}'`));
+});

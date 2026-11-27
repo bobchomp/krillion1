@@ -1,6 +1,6 @@
 import { SITE } from './config.mjs';
 import { documents } from './docs.mjs';
-import { homePage, infoPage } from './html.mjs';
+import { homePage, infoPage, adminPage } from './html.mjs';
 import { DEMO } from './demo.mjs';
 import { TIERS, normalize, matchAnswer, etDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
@@ -81,6 +81,19 @@ async function populationEstimate(env, puzzle, date) {
     return row?.scores ? { scores: JSON.parse(row.scores), answers: row.answers } : null;
   }
 }
+// Private usage summary from the game's own records (daily dives only; hidden ?practice test runs are excluded).
+export async function usageStats(env, days = 30) {
+  const dayAgo = n => etDate(Date.now() - n * 86400000), since = dayAgo(days - 1);
+  const daily = (await env.DB.prepare("SELECT r.date, COUNT(*) AS players, SUM(r.completed) AS finished, ROUND(AVG(CASE WHEN r.completed=1 THEN s.score END)) AS averageScore FROM runs r LEFT JOIN (SELECT run_id, SUM(score) AS score FROM answers GROUP BY run_id) s ON s.run_id=r.id WHERE r.mode='daily' AND r.date>=? GROUP BY r.date ORDER BY r.date DESC").bind(since).all()).results;
+  const firsts = (await env.DB.prepare("SELECT first AS date, COUNT(*) AS n FROM (SELECT player, MIN(date) AS first FROM runs WHERE mode='daily' GROUP BY player) WHERE first>=? GROUP BY first").bind(since).all()).results;
+  const newBy = Object.fromEntries(firsts.map(r => [r.date, r.n]));
+  const distinct = async from => (await env.DB.prepare("SELECT COUNT(DISTINCT player) AS n FROM runs WHERE mode='daily' AND date>=?").bind(from).first()).n;
+  return {
+    today: etDate(),
+    totals: { allTime: await distinct('0000-00-00'), last7Days: await distinct(dayAgo(6)), last30Days: await distinct(since) },
+    days: daily.map(d => ({ date: d.date, players: d.players, finished: d.finished || 0, averageScore: d.averageScore ?? null, newPlayers: newBy[d.date] || 0, returningPlayers: d.players - (newBy[d.date] || 0) })),
+  };
+}
 async function puzzleFor(env, date) {
   if (cache.has(date)) return cache.get(date);
   const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
@@ -140,6 +153,10 @@ async function api(request, env, url) {
     }
     others.forEach(p => dist[Math.min(70, Math.floor(p.score / 10))]++);
     return json({ prompts, population: others.length, betterThan: others.length >= 5 ? Math.round(others.filter(p => p.score < own.score).length / others.length * 100) : null, dist });
+  }
+  if (request.method === 'GET' && path === '/api/admin/stats') {
+    if (!env.ADMIN_TOKEN || request.headers.get('Authorization') !== `Bearer ${env.ADMIN_TOKEN}`) return fail('Not found.', 404);
+    return json(await usageStats(env));
   }
   if (request.method !== 'POST') return fail('Unknown endpoint.', 404);
   if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return fail('Cross-origin requests are not accepted.', 403);
@@ -225,8 +242,9 @@ export default {
       const docs = documents();
       if (docs[url.pathname]) return headers(new Response(request.method==='HEAD'?null:docs[url.pathname],{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache'}}));
       if (url.pathname === '/') return headers(new Response(request.method==='HEAD'?null:homePage(url.searchParams.get('lang') === 'zh' ? 'zh':'en',env),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}}));
+      if (url.pathname === '/admin') return headers(new Response(request.method==='HEAD'?null:adminPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}}));
       if (['/privacy','/about'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
-      if (url.pathname === '/robots.txt') return headers(new Response('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://krillion.rossmackenzie.co.uk/sitemap.xml\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
+      if (url.pathname === '/robots.txt') return headers(new Response('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nSitemap: https://krillion.rossmackenzie.co.uk/sitemap.xml\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
       if (url.pathname === '/sitemap.xml') return headers(new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy'].map(p=>`<url><loc>${SITE.origin}${p}</loc></url>`).join('')+'</urlset>',{headers:{'Content-Type':'application/xml; charset=utf-8'}}));
       if (url.pathname === '/BingSiteAuth.xml' && env.BING_VERIFY) return headers(new Response(`<?xml version="1.0"?><users><user>${env.BING_VERIFY.replace(/[^a-zA-Z0-9]/g,'')}</user></users>`,{headers:{'Content-Type':'application/xml'}}));
       // R2 is private: expose only deliberately public, versioned assets.

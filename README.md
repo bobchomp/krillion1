@@ -61,6 +61,8 @@ To enable reference synchronization, set `REFERENCE_SYNC=true`; the first reques
 
 For an optional authenticated manual refresh, set `ADMIN_TOKEN` using `npx wrangler secret put ADMIN_TOKEN --config wrangler.production.jsonc`, then POST `/api/admin/sync` with its Bearer token. This endpoint is unavailable when the secret is unset. Never commit tokens, `.dev.vars`, production binding configuration, SQLite files, or bucket dumps.
 
+Usage: with `ADMIN_TOKEN` set, open `/admin` and enter the token to see daily players, finished dives, new and returning players and average scores for the last 30 days (daily dives only, from D1). The same data is at `GET /api/admin/stats` with the Bearer token. For page views and visitors, add a Cloudflare Web Analytics site, then set its public beacon token as the `CF_ANALYTICS_TOKEN` variable in `wrangler.production.jsonc`; the cookieless beacon is only added to the homepage when that variable is set.
+
 The R2 bucket remains private. Only objects under `assets/` can be served through `/media/assets/...`; puzzle snapshots are not exposed by that route. The build supplies static OG/favicon assets. If using R2 for a share image, upload `public/assets/og.png` to your bucket's `assets/og.png` key with `Content-Type: image/png`.
 
 ## Validation
