@@ -2,7 +2,7 @@ import { SITE } from './config.mjs';
 import { documents } from './docs.mjs';
 import { homePage, infoPage, adminPage } from './html.mjs';
 import { DEMO } from './demo.mjs';
-import { TIERS, normalize, matchAnswer, etDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
+import { TIERS, normalize, matchAnswer, answerIndex, etDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
 const cache = new Map();
 const REFERENCE_HEADERS = { 'User-Agent': 'OpenKrillion/1.0 (+https://krillion.rossmackenzie.co.uk/about)' };
@@ -30,10 +30,35 @@ export async function syncPuzzle(env, date = etDate()) {
   ]);
   if (!t.ok || !r.ok) throw new Error('Reference service unavailable');
   const puzzle = validateReference(await t.json(), await r.json(), date);
-  await env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?) ON CONFLICT(date) DO UPDATE SET day_number=excluded.day_number, source=excluded.source, content=excluded.content, updated_at=CURRENT_TIMESTAMP').bind(date, puzzle.dayNumber, puzzle.source, JSON.stringify(puzzle)).run();
-  if (env.BUCKET) await env.BUCKET.put(`puzzles/${date}.json`, JSON.stringify(puzzle), { httpMetadata: { contentType: 'application/json' } });
+  await storePuzzle(env, puzzle);
   cache.set(date, puzzle);
   return puzzle;
+}
+// D1 rejects values over about 2 MB, and some reference days carry far more accepted answers than that.
+// Large puzzles are kept whole in R2 and D1 holds only the questions plus a pointer.
+const D1_CONTENT_LIMIT = 1500000;
+export async function storePuzzle(env, puzzle) {
+  const full = JSON.stringify(puzzle);
+  let content = full;
+  if (new TextEncoder().encode(full).length > D1_CONTENT_LIMIT) {
+    if (!env.BUCKET) throw new Error('Puzzle is too large for D1 and no R2 bucket is bound');
+    content = JSON.stringify({ date: puzzle.date, dayNumber: puzzle.dayNumber, source: puzzle.source, stored: 'r2', prompts: puzzle.prompts.map(({ id, text }) => ({ id, text })) });
+  }
+  // Write R2 first so a D1 row never points at a missing object.
+  if (env.BUCKET) await env.BUCKET.put(`puzzles/${puzzle.date}.json`, full, { httpMetadata: { contentType: 'application/json' } });
+  await env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?) ON CONFLICT(date) DO UPDATE SET day_number=excluded.day_number, source=excluded.source, content=excluded.content, updated_at=CURRENT_TIMESTAMP').bind(puzzle.date, puzzle.dayNumber, puzzle.source, content).run();
+}
+// The answer sheet lists up to REVIEW_PER_TIER answers per tier (plus the player's own); aliases are never sent.
+const REVIEW_PER_TIER = 400, sheets = new WeakMap(), byScore = (a, b) => b.score - a.score || a.answer.localeCompare(b.answer);
+function reviewSheet(puzzle) {
+  let sheet = sheets.get(puzzle);
+  if (sheet) return sheet;
+  sheet = puzzle.prompts.map(p => {
+    const all = p.answers.map(a => ({ answer: a.answer, tier: a.tier, ...(a.quip ? { quip: a.quip } : {}), score: TIERS[a.tier].score })).sort(byScore), counts = {};
+    return { id: p.id, text: p.text, total: all.length, all, answers: all.filter(a => (counts[a.tier] = (counts[a.tier] || 0) + 1) <= REVIEW_PER_TIER) };
+  });
+  sheets.set(puzzle, sheet);
+  return sheet;
 }
 // Estimates the 0-700 score distribution from krillion.io's per-question answer counts.
 // Missed answers are not reported and each player's rounds are treated as independent,
@@ -41,13 +66,12 @@ export async function syncPuzzle(env, date = etDate()) {
 export function estimateDistribution(puzzle, popularity) {
   let total = new Map([[0, 1]]), answers = 0;
   for (const prompt of puzzle.prompts) {
-    const scores = new Map();
-    for (const a of prompt.answers) for (const key of [a.answer, ...(a.aliases || [])]) scores.set(normalize(key), TIERS[a.tier].score);
+    const { exact } = answerIndex(prompt.answers);
     const counts = popularity?.prompts?.[prompt.id];
     if (!counts || typeof counts !== 'object') throw new Error('Missing answer popularity for ' + prompt.id);
     const round = new Map(); let n = 0;
     for (const [answer, count] of Object.entries(counts)) {
-      const score = scores.get(normalize(answer));
+      const hit = exact.get(normalize(answer)), score = hit ? TIERS[hit.tier].score : undefined;
       if (score === undefined || !Number.isFinite(count) || count <= 0) continue;
       round.set(score, (round.get(score) || 0) + count); n += count;
     }
@@ -97,7 +121,15 @@ export async function usageStats(env, days = 30) {
 async function puzzleFor(env, date) {
   if (cache.has(date)) return cache.get(date);
   const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
-  if (row) { const p = JSON.parse(row.content); cache.set(date, p); return p; }
+  if (row) {
+    let p = JSON.parse(row.content);
+    if (p.stored === 'r2') {
+      const object = await env.BUCKET?.get(`puzzles/${date}.json`);
+      p = object ? await object.json() : null;
+      if (!p) console.warn('Puzzle content missing from R2 for', date);
+    }
+    if (p) { cache.set(date, p); return p; }
+  }
   if (env.REFERENCE_SYNC === 'true' && date === etDate()) {
     try { return await syncPuzzle(env, date); } catch (e) { console.warn('Puzzle synchronization failed:', e.message); }
   }
@@ -138,11 +170,20 @@ async function api(request, env, url) {
     const run = await ownRun(env, url.searchParams.get('run'), player);
     if (!run?.completed) return fail('Finish your dive before opening the answer sheet.', 403);
     const puzzle = await puzzleFor(env, run.date);
+    if (url.searchParams.has('q')) {
+      const sheet = reviewSheet(puzzle)[Number(url.searchParams.get('prompt'))], q = url.searchParams.get('q').trim().toLowerCase().slice(0, 80);
+      if (!sheet || !q) return fail('Invalid search.');
+      const matches = sheet.all.filter(a => a.answer.toLowerCase().includes(q));
+      return json({ total: matches.length, answers: matches.slice(0, 300) });
+    }
     const population = (await env.DB.prepare("SELECT r.id,SUM(a.score) AS score FROM runs r JOIN answers a ON a.run_id=r.id WHERE r.date=? AND r.mode='daily' AND r.completed=1 GROUP BY r.id").bind(run.date).all()).results;
     const own = await state(env, run);
     const others = population.filter(p => p.id !== run.id);
     const dist = Array.from({ length: 71 }, () => 0);
-    const prompts = puzzle.prompts.map(p => ({ ...p, answers: p.answers.map(a => ({ ...a, score: TIERS[a.tier].score })).sort((a,b) => b.score - a.score || a.answer.localeCompare(b.answer)) }));
+    const prompts = reviewSheet(puzzle).map((p, i) => {
+      const mine = own.results.find(r => r.round === i)?.answer, extra = mine && !p.answers.some(a => a.answer === mine) ? p.all.find(a => a.answer === mine) : null;
+      return { id: p.id, text: p.text, total: p.total, answers: extra ? [...p.answers, extra].sort(byScore) : p.answers };
+    });
     if (run.mode === 'daily' && others.length < OWN_POPULATION_MIN) {
       const estimate = await populationEstimate(env, puzzle, run.date).catch(e => { console.warn('Population estimate failed:', e.message); return null; });
       if (estimate) {

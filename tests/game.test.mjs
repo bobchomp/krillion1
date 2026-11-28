@@ -186,3 +186,41 @@ test('Cloudflare Web Analytics loads only when a valid token is configured in pr
   assert.ok(!homePage('en', { CF_ANALYTICS_TOKEN: '"><script>alert(1)</script>' }).includes(beacon));
   assert.ok(homePage('en', { CF_ANALYTICS_TOKEN: '0123456789abcdef0123456789abcdef' }).includes(`data-cf-beacon='{"token":"0123456789abcdef0123456789abcdef"}'`));
 });
+
+test('oversized reference days are stored in R2, matched quickly and reviewed in capped slices', async () => {
+  const realNow = Date.now, realFetch = globalThis.fetch;
+  const fixed = Date.parse('2030-06-01T18:00:00Z'); Date.now = () => fixed;
+  try {
+    const date = etDate(fixed), big = structuredClone(DEMO.prompts);
+    for (let n = 0; n < 30000; n++) big[1].answers.push({ answer: `Creature number ${n}`, tier: 'schooler', aliases: [`creature ${n} with a deliberately long alias to inflate the stored size`] });
+    const today = { date, dayNumber: 600, prompts: big.map(({ id, text }) => ({ id, text })) }, reveal = { date, prompts: big };
+    globalThis.fetch = async url => String(url).includes('/api/today') ? Response.json(today) : String(url).includes('/api/reveal') ? Response.json(reveal) : new Response('no', { status: 404 });
+    const s = service(), objects = new Map();
+    s.env.REFERENCE_SYNC = 'true';
+    s.env.BUCKET = { put: async (k, v) => { objects.set(k, v); }, get: async k => objects.has(k) ? { json: async () => JSON.parse(objects.get(k)) } : null };
+    const { body: puzzle } = await s.call('/api/today');
+    assert.equal(puzzle.sample, false);
+    const row = await s.env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
+    assert.ok(row.content.length < 5000, 'D1 keeps only questions and a pointer');
+    assert.equal(JSON.parse(row.content).stored, 'r2');
+    assert.ok(objects.get(`puzzles/${date}.json`).length > 1500000);
+    const { body: game } = await s.call('/api/start', {});
+    for (let i = 0; i < 7; i++) {
+      const answer = i === 1 ? 'Creature number 29999' : big[i].answers[0].answer;
+      const r = await s.call('/api/answer', { runId: game.runId, round: i, answer, confirm: true });
+      assert.equal(r.status, 200);
+      if (i === 1) assert.equal(r.body.result.answer, 'Creature number 29999');
+      if (i < 6) await s.call('/api/next', { runId: game.runId });
+    }
+    const review = await s.call('/api/review?run=' + game.runId);
+    const sheet = review.body.prompts[1];
+    assert.equal(sheet.total, 30006);
+    assert.ok(sheet.answers.length <= 400 * 6 + 1);
+    assert.ok(sheet.answers.some(a => a.answer === 'Creature number 29999'), "the player's own answer is always listed");
+    assert.ok(sheet.answers.every(a => !a.aliases), 'aliases are not sent');
+    const search = await s.call(`/api/review?run=${game.runId}&prompt=1&q=${encodeURIComponent('number 2999')}`);
+    assert.equal(search.body.total, 11);
+    assert.ok(search.body.answers.every(a => a.answer.includes('number 2999')));
+    s.env.DB.close();
+  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
+});

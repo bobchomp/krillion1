@@ -38,15 +38,38 @@ export function distance(a, b, limit = Infinity) {
   }
   return row[b.length];
 }
+// Lookup tables are built once per answer list: exact keys in a Map, and keys grouped by
+// length so typo correction only compares keys that could be within the allowed distance.
+const answerIndexes = new WeakMap();
+const commonAliases = { mashedpotatoes: ['mashed', 'mash'], frenchfries: ['fries'], bakedpotato: ['baked potato', 'jacket potato'] };
+export function answerIndex(answers) {
+  let index = answerIndexes.get(answers);
+  if (index) return index;
+  const exact = new Map(), byLength = new Map();
+  for (const a of answers) for (const word of [a.answer, ...(a.aliases || []), ...(commonAliases[normalize(a.answer)] || [])]) {
+    const key = normalize(word);
+    if (!key || exact.has(key)) continue;
+    exact.set(key, a);
+    let bucket = byLength.get(key.length);
+    if (!bucket) byLength.set(key.length, bucket = []);
+    bucket.push(key);
+  }
+  answerIndexes.set(answers, index = { exact, byLength });
+  return index;
+}
 export function matchAnswer(input, answers) {
   const key = normalize(input);
   if (!key || key.length > 256) return null;
-  const commonAliases = { mashedpotatoes: ['mashed', 'mash'], frenchfries: ['fries'], bakedpotato: ['baked potato', 'jacket potato'] };
-  const entries = answers.flatMap(a => [a.answer, ...(a.aliases || []), ...(commonAliases[normalize(a.answer)] || [])].map(word => ({ word, a, key: normalize(word) })));
-  const exact = entries.find(e => e.key === key);
-  if (exact) return { ...exact.a, correction: key !== normalize(exact.a.answer) };
+  const { exact, byLength } = answerIndex(answers);
+  const hit = exact.get(key);
+  if (hit) return { ...hit, correction: key !== normalize(hit.answer) };
   const allowance = key.length < 4 ? 0 : key.length < 8 ? 1 : 2;
-  const candidates = entries.map(e => ({ ...e, d: distance(key, e.key, allowance) })).filter(e => e.d <= allowance).sort((a, b) => a.d - b.d);
+  if (!allowance) return null;
+  const candidates = [];
+  for (let length = key.length - allowance; length <= key.length + allowance; length++) {
+    for (const other of byLength.get(length) || []) { const d = distance(key, other, allowance); if (d <= allowance) candidates.push({ a: exact.get(other), d }); }
+  }
+  candidates.sort((x, y) => x.d - y.d);
   if (candidates.length && (!candidates[1] || candidates[0].d < candidates[1].d || candidates[0].a.answer === candidates[1].a.answer)) return { ...candidates[0].a, correction: true };
   return null;
 }
