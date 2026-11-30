@@ -1,4 +1,4 @@
-import { easeInOut, easeOut } from './presentation.mjs';
+import { easeInOut } from './presentation.mjs';
 import { Seascape } from './seascape.mjs';
 const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));

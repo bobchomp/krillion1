@@ -15,7 +15,6 @@ export const BANDS = [
 ];
 export const ROUND_MS = 25000;
 export const PREVIEW_MS = 3000;
-export const ROUNDS = 7;
 export const bandFor = score => [...BANDS].reverse().find(b => score >= b.min) || BANDS[0];
 export const normalize = value => String(value).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 export function etDate(now = Date.now()) {
@@ -27,7 +26,7 @@ export function resetAt(date) {
   const probe = new Date(day + 'T04:00:00Z');
   return etDate(probe) === day ? probe.getTime() : Date.parse(day + 'T05:00:00Z');
 }
-export function distance(a, b, limit = Infinity) {
+function distance(a, b, limit = Infinity) {
   if (Math.abs(a.length - b.length) > limit) return limit + 1;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {

@@ -18,7 +18,7 @@ body.colorblind{--muted:#a7bad6;--cyan:#6de4ff;--pink:#ffb15f}body.colorblind .c
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}.crt{opacity:.2}}
 
 /* Reference-aligned stage geometry. The background remains full bleed. */
-:root{--stage-rail:0px;--stage-bottom:90px;--snap:cubic-bezier(.34,1.56,.64,1);--ocean-out:cubic-bezier(.22,1,.36,1)}
+:root{--stage-rail:0px;--stage-bottom:90px;--snap:cubic-bezier(.34,1.56,.64,1)}
 @media(min-width:1200px){:root{--stage-rail:180px}}
 .menu-btn{left:calc(var(--stage-rail) + 10px)}
 .utility{right:calc(var(--stage-rail) + 10px);gap:6px;top:84px}

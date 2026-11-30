@@ -23,7 +23,7 @@ export function validateReference(today, reveal, date) {
     return { id: p.id, text: p.text, answers: source.answers.filter(a => typeof a.answer === 'string' && TIERS[a.tier]).map(a => ({ answer: a.answer, tier: a.tier, ...(a.quip ? { quip: a.quip } : {}), ...(Array.isArray(a.aliases) ? { aliases: a.aliases.filter(x => typeof x === 'string') } : {}) })) };
   }) };
 }
-export async function syncPuzzle(env, date = etDate()) {
+async function syncPuzzle(env, date = etDate()) {
   const [t, r] = await Promise.all([
     fetch('https://krillion.io/api/today', { signal: AbortSignal.timeout(12000), headers: REFERENCE_HEADERS }),
     fetch(`https://krillion.io/api/reveal?date=${date}`, { signal: AbortSignal.timeout(12000), headers: REFERENCE_HEADERS }),
@@ -37,7 +37,7 @@ export async function syncPuzzle(env, date = etDate()) {
 // D1 rejects values over about 2 MB, and some reference days carry far more accepted answers than that.
 // Large puzzles are kept whole in R2 and D1 holds only the questions plus a pointer.
 const D1_CONTENT_LIMIT = 1500000;
-export async function storePuzzle(env, puzzle) {
+async function storePuzzle(env, puzzle) {
   const full = JSON.stringify(puzzle);
   let content = full;
   if (new TextEncoder().encode(full).length > D1_CONTENT_LIMIT) {
@@ -106,7 +106,7 @@ async function populationEstimate(env, puzzle, date) {
   }
 }
 // Private usage summary from the game's own records (daily dives only; hidden ?practice test runs are excluded).
-export async function usageStats(env, days = 30) {
+async function usageStats(env, days = 30) {
   const dayAgo = n => etDate(Date.now() - n * 86400000), since = dayAgo(days - 1);
   const daily = (await env.DB.prepare("SELECT r.date, COUNT(*) AS players, SUM(r.completed) AS finished, ROUND(AVG(CASE WHEN r.completed=1 THEN s.score END)) AS averageScore FROM runs r LEFT JOIN (SELECT run_id, SUM(score) AS score FROM answers GROUP BY run_id) s ON s.run_id=r.id WHERE r.mode='daily' AND r.date>=? GROUP BY r.date ORDER BY r.date DESC").bind(since).all()).results;
   const firsts = (await env.DB.prepare("SELECT first AS date, COUNT(*) AS n FROM (SELECT player, MIN(date) AS first FROM runs WHERE mode='daily' GROUP BY player) WHERE first>=? GROUP BY first").bind(since).all()).results;
@@ -277,7 +277,6 @@ export default {
   async fetch(request,env,ctx) {
     const url = new URL(request.url);
     try {
-      if (url.hostname === 'www.krillion.rossmackenzie.co.uk') { url.hostname='krillion.rossmackenzie.co.uk'; return Response.redirect(url.href,301); }
       if (url.pathname.startsWith('/api/')) return headers(await api(request,env,url));
       if (!['GET','HEAD'].includes(request.method)) return headers(fail('Method not allowed.',405));
       const docs = documents();
@@ -287,16 +286,6 @@ export default {
       if (['/privacy','/about','/disclaimer'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
       if (url.pathname === '/robots.txt') return headers(new Response('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nSitemap: https://krillion.rossmackenzie.co.uk/sitemap.xml\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
       if (url.pathname === '/sitemap.xml') return headers(new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy','/disclaimer'].map(p=>`<url><loc>${SITE.origin}${p}</loc></url>`).join('')+'</urlset>',{headers:{'Content-Type':'application/xml; charset=utf-8'}}));
-      if (url.pathname === '/BingSiteAuth.xml' && env.BING_VERIFY) return headers(new Response(`<?xml version="1.0"?><users><user>${env.BING_VERIFY.replace(/[^a-zA-Z0-9]/g,'')}</user></users>`,{headers:{'Content-Type':'application/xml'}}));
-      // R2 is private: expose only deliberately public, versioned assets.
-      if (url.pathname.startsWith('/media/')) {
-        const key=url.pathname.slice(7);
-        if (!/^assets\/[a-zA-Z0-9/_.-]+$/.test(key)||key.includes('..')) return fail('Not found.',404);
-        const object=await env.BUCKET?.get(key);
-        if(!object)return fail('Not found.',404);
-        const h=new Headers({'Cache-Control':'public, max-age=86400'});object.writeHttpMetadata(h);h.set('ETag',object.httpEtag);
-        return headers(new Response(request.method==='HEAD'?null:object.body,{headers:h}));
-      }
       const asset = await env.ASSETS.fetch(request);
       return headers(asset, asset.ok ? { 'Cache-Control': url.pathname.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'public, max-age=300' } : {});
     } catch (e) { console.error('Request failed:',e.message); return headers(fail('The signal is temporarily lost. Please retry.',503)); }

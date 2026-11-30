@@ -8,3 +8,10 @@ wrangler.production.jsonc
 output/
 private/
 .DS_Store
+# Written by `npm run build` (which `npm run deploy` runs first)
+docs/build-report.json
+docs/generated/
+public/assets/*
+!public/assets/plankton.svg
+!public/assets/chatgpt.svg
+!public/assets/grok.svg

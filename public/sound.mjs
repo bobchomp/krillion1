@@ -1,5 +1,5 @@
 // Independent Web Audio synthesis, calibrated from the reference's audible event design.
-export const SOUND_CUES = {
+const SOUND_CUES = {
   begin: [
     { noise: true, duration: 1.1, lowpass: 2000, sweep: 240, volume: .15 },
     { from: 110, to: 48, duration: 1.2, volume: .32 },

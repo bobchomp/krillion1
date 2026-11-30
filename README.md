@@ -4,17 +4,17 @@ An independent, open-source daily rare-answer trivia game. Play at **[krillion.r
 
 Seven prompts, 25 seconds each. Familiar answers float; rare answers descend. This release includes the home scene, all seven rounds, answer correction and rejection, six rarity tiers, animated descent, synthesized audio, surfacing, results, answer review, sharing, settings, dive buddies, and a browser logbook.
 
-**Source:** [openkrillion.com-service](https://github.com/VulcanEon/openkrillion.com-service). Application code and original procedural assets are MIT licensed. This project is independent of, and not affiliated with, [krillion.io](https://krillion.io). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the separate treatment of reference data, fonts, and provider icons.
+**Source:** [bobchomp/krillion1](https://github.com/bobchomp/krillion1), based on [openkrillion.com-service](https://github.com/VulcanEon/openkrillion.com-service). Application code and original procedural assets are MIT licensed. This project is independent of, and not affiliated with, [krillion.io](https://krillion.io). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the separate treatment of reference data, fonts, and provider icons.
 
 ## Run locally
 
 Use Node.js 24 or newer and npm. No cloud account, API key, AI model, or production database is needed for the sample game.
 
 ```sh
-git clone https://github.com/VulcanEon/openkrillion.com-service.git
-cd openkrillion.com-service
+git clone https://github.com/bobchomp/krillion1.git
+cd krillion1
 npm ci
-npm run build
+npm run build   # generates the sprites, icons, font and docs/build-report.json (git-ignored)
 npm run db:local
 npm run dev
 ```
@@ -47,10 +47,9 @@ The homepage includes a native, accessible expandable guide with over 1,500 Engl
 1. Run `npx wrangler login` in your own Cloudflare account.
 2. Create resources: `npx wrangler d1 create YOUR_DATABASE` and `npx wrangler r2 bucket create YOUR_BUCKET`.
 3. Copy `wrangler.jsonc` to the ignored `wrangler.production.jsonc`. Set a unique Worker name, your database ID/name, bucket name, account ID, and `SITE_URL`. Set `LOCAL_DEVELOPMENT=false`.
-4. Add your custom domain, or a zone route such as `example.com/*` when that host already has proxied DNS records. Keep a `www` redirect if used. Set `workers_dev` as desired.
+4. Add your custom domain, or a zone route such as `example.com/*` when that host already has proxied DNS records. Set `workers_dev` as desired.
 5. Update `src/config.mjs`, canonical URLs in `src/worker.mjs`, and public brand/guide copy for your own domain. The supplied code describes the deployed OpenKrillion site.
-6. Optional runtime variables: `GA4_ID`, `CLARITY_ID`, `BING_VERIFY`, `GSC_VERIFY`. The supplied production Plausible public script URL is in `src/config.mjs`; replace it with your own site's script. Analytics only load on the configured production hostname, are disabled for automated browser runs, and never receive raw answers through custom events.
-7. Apply migrations and publish:
+6. Apply migrations and publish:
 
 ```sh
 npm run db:remote
@@ -63,7 +62,7 @@ For an optional authenticated manual refresh, set `ADMIN_TOKEN` using `npx wrang
 
 Usage: with `ADMIN_TOKEN` set, open `/admin` and enter the token to see daily players, finished dives, new and returning players and average scores for the last 30 days (daily dives only, from D1). The same data is at `GET /api/admin/stats` with the Bearer token. For page views and visitors, add a Cloudflare Web Analytics site, then set its public beacon token as the `CF_ANALYTICS_TOKEN` variable in `wrangler.production.jsonc`; the cookieless beacon is only added to the homepage when that variable is set.
 
-The R2 bucket remains private. Only objects under `assets/` can be served through `/media/assets/...`; puzzle snapshots are not exposed by that route. The build supplies static OG/favicon assets. If using R2 for a share image, upload `public/assets/og.png` to your bucket's `assets/og.png` key with `Content-Type: image/png`.
+The R2 bucket is private; the Worker never serves its objects directly. Large daily puzzles are stored there under `puzzles/`.
 
 ## Validation
 
@@ -77,7 +76,7 @@ npm run test:mobile
 npm run test:art
 ```
 
-The art audit samples five depth zones and all six outcome effects on desktop and mobile. Companion SVGs are generated from original pixel geometry in `scripts/pixel-art.mjs`; scenery is drawn and cached by `public/seascape.mjs`, without downloading any reference artwork at build or runtime. The mobile flow audit runs all seven rounds at 390×844 and checks a long question at 390×480 before restoring the viewport. The audio audit renders synthesized cues through OfflineAudioContext, checks envelopes, clipping, mute and countdown timing, and writes WAV samples under ignored `output/audio/`. The visual fidelity pass and remaining differences are recorded in [docs/fidelity-audit.md](docs/fidelity-audit.md).
+The art audit samples five depth zones and all six outcome effects on desktop and mobile. Companion SVGs are generated from original pixel geometry in `scripts/pixel-art.mjs`; scenery is drawn and cached by `public/seascape.mjs`, without downloading any reference artwork at build or runtime. The mobile flow audit runs all seven rounds at 390×844 and checks a long question at 390×480 before restoring the viewport. The audio audit renders synthesized cues through OfflineAudioContext, checks envelopes, clipping, mute and countdown timing, and writes WAV samples under ignored `output/audio/`.
 
 The unit/integration suite runs against an in-memory SQLite D1 adapter, including seven-round server scoring, duplicate protection, ownership, CSRF checks, deadline expiry, pause/resume, reference validation, DST rollover, and the documentation/SEO contract. Browser validation uses installed Google Chrome (`channel: chrome`) and covers desktop/mobile, correction/rejection, seven rounds, results/review/share, reload, Chinese AI prompts, and a short mobile viewport. Install Chrome or change the browser channel for your environment. Practice dives are not offered to players; production browser audits open the site with `?practice` so their runs stay out of daily population statistics.
 
