@@ -1,8 +1,8 @@
 {
   "name": "OpenKrillion",
-  "words": 2497,
+  "words": 2506,
   "krillion": 113,
-  "density": 4.525430516619943,
+  "density": 4.509177972865124,
   "documents": [
     "/llms.txt",
     "/pricing.md",

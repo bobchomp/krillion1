@@ -208,3 +208,5 @@ body[data-phase="done"] .mascot{z-index:15}
 .low-power .mascot:not(.poked):not(.celebrate) img{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.mascot img{animation:none!important}}
 .review-list li.review-more{display:block;color:var(--muted);font-size:14px;letter-spacing:.06em;text-align:center;padding-top:8px}
+.info-page li{color:#b5c5d8}
+.policy-links{display:flex;gap:16px}
