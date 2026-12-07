@@ -90,7 +90,7 @@ export async function queryPrompt(prompt, { timeout = 25000 } = {}) {
 const seeded = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hash = text => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
 
-export const MIN_ANSWERS = 12;
+export const MIN_ANSWERS = 12, MAX_FAILURES = 6;
 // Turns raw Wikidata rows into a game prompt: rank by fame, cut into tiers, pick one gem.
 export function toPrompt(prompt, rows, date) {
   const seen = new Set(), items = [], strip = prompt.strip && new RegExp(prompt.strip, 'i'), exclude = prompt.exclude && new RegExp(prompt.exclude);
@@ -141,11 +141,16 @@ export function promptsFor(dayNumber) {
 
 export async function buildPuzzle(date, dayNumber, { query = queryPrompt } = {}) {
   const families = new Set(), prompts = [];
+  let failures = 0;
   for (const candidate of promptsFor(dayNumber)) {
     if (prompts.length === 7) break;
     if (families.has(candidate.family)) continue;
     try { prompts.push({ id: `p${prompts.length + 1}`, ...toPrompt(candidate, await query(candidate), date) }); families.add(candidate.family); }
-    catch (e) { console.warn('Skipping prompt', candidate.id, e.message); }
+    catch (e) {
+      console.warn('Skipping prompt', candidate.id, e.message);
+      // Several failures in a row usually mean Wikidata itself is down; give up rather than try the whole library.
+      if (++failures >= MAX_FAILURES) throw new Error(`Wikidata unavailable after ${failures} failed prompts`);
+    }
   }
   if (prompts.length < 7) throw new Error('Not enough Wikidata prompts available');
   if (!prompts.every(p => p.answers.every(a => TIERS[a.tier]))) throw new Error('Invalid tier');

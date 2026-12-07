@@ -68,20 +68,27 @@ async function usageStats(env, days = 30) {
 async function puzzleFor(env, date) {
   if (cache.has(date)) return cache.get(date);
   const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
+  let p = null;
   if (row) {
-    let p = JSON.parse(row.content);
+    p = JSON.parse(row.content);
     if (p.stored === 'r2') {
       const object = await env.BUCKET?.get(`puzzles/${date}.json`);
       p = object ? await object.json() : null;
       if (!p) console.warn('Puzzle content missing from R2 for', date);
     }
-    if (p) { cache.set(date, p); return p; }
+    // Only real puzzles are kept in memory: a cached sample would outlive a later sync in other isolates.
+    if (p && !p.sample) { cache.set(date, p); return p; }
+    if (p && !retryBuild(env, date)) return p;
   }
   if (env.REFERENCE_SYNC === 'true' && date === etDate()) {
+    lastBuildAttempt.set(date, Date.now());
     try { return await syncPuzzle(env, date); } catch (e) { console.warn('Puzzle synchronization failed:', e.message); }
   }
-  return { ...DEMO, date, dayNumber: dayNumberFor(date), sample: true };
+  return p?.sample ? p : { ...DEMO, date, dayNumber: dayNumberFor(date), sample: true };
 }
+// While today is on the sample bank, try building the real puzzle again at most every 30 minutes per isolate.
+const lastBuildAttempt = new Map(), RETRY_MS = 30 * 60 * 1000;
+const retryBuild = (env, date) => env.REFERENCE_SYNC === 'true' && date === etDate() && Date.now() - (lastBuildAttempt.get(date) || 0) >= RETRY_MS;
 async function saveSample(env, puzzle) {
   if (puzzle.sample) await env.DB.prepare('INSERT OR IGNORE INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)').bind(puzzle.date, puzzle.dayNumber, puzzle.source, JSON.stringify(puzzle)).run();
 }

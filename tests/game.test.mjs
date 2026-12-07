@@ -196,3 +196,38 @@ test('the daily sync builds from Wikidata, stores large days in R2 and is not re
     s.env.DB.close();
   } finally { Date.now = realNow; globalThis.fetch = realFetch; }
 });
+
+test('a sample day is not cached in memory: a later sync shows at once, and the build is retried every 30 minutes', async () => {
+  const realNow = Date.now, realFetch = globalThis.fetch;
+  let now = Date.parse('2030-09-01T18:00:00Z'); Date.now = () => now;
+  try {
+    let wikidataUp = false, calls = 0;
+    globalThis.fetch = async () => { calls++; return wikidataUp ? wikidataRows(40) : new Response('busy', { status: 502 }); };
+    const s = service(); s.env.REFERENCE_SYNC = 'true';
+    assert.equal((await s.call('/api/today')).body.sample, true, 'Wikidata down: sample served');
+    await s.call('/api/start', {});
+    const date = etDate(now), stored = { date, dayNumber: 1, source: 'Daily puzzle generated from Wikidata', prompts: DEMO.prompts.map(p => ({ ...p, text: 'Real: ' + p.text })) };
+    // Another isolate's admin sync writes the real puzzle; this isolate must pick it up straight away.
+    await s.env.DB.prepare('UPDATE puzzles SET content=? WHERE date=?').bind(JSON.stringify(stored), date).run();
+    const after = (await s.call('/api/today')).body;
+    assert.equal(after.sample, false);
+    assert.match(after.prompts[0].text, /^Real: /);
+    s.env.DB.close();
+
+    const t = service(); t.env.REFERENCE_SYNC = 'true'; now += 86400000;
+    assert.equal((await t.call('/api/today')).body.sample, true);
+    await t.call('/api/start', {});
+    wikidataUp = true; const before = calls;
+    assert.equal((await t.call('/api/today')).body.sample, true, 'no retry within 30 minutes');
+    assert.equal(calls, before);
+    now += 31 * 60 * 1000;
+    assert.equal((await t.call('/api/today')).body.sample, false, 'retried after 30 minutes and built the real puzzle');
+    t.env.DB.close();
+  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
+});
+
+test('building a day gives up quickly when Wikidata is down', async () => {
+  let calls = 0;
+  await assert.rejects(buildPuzzle('2030-01-01', 900, { query: async () => { calls++; throw new Error('502'); } }), /Wikidata unavailable/);
+  assert.equal(calls, 6);
+});
