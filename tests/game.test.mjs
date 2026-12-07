@@ -150,9 +150,11 @@ test('Wikidata rows become ranked tiers with one gem, deduplicated aliases and n
   assert.throws(() => toPrompt({ id: 'tiny', text: 'x' }, rows.slice(0, 5), '2030-01-01'));
 });
 
-test('each date draws a stable, varied order of prompts', () => {
-  assert.deepEqual(promptsFor('2030-01-01').map(p => p.id), promptsFor('2030-01-01').map(p => p.id));
-  assert.notDeepEqual(promptsFor('2030-01-01').slice(0, 7).map(p => p.id), promptsFor('2030-01-02').slice(0, 7).map(p => p.id));
+test('days follow a fixed rotation that uses every prompt before repeating', () => {
+  assert.deepEqual(promptsFor(140).map(p => p.id), promptsFor(140).map(p => p.id));
+  const fortnight = Array.from({ length: 14 }, (_, d) => promptsFor(d + 1).slice(0, 7).map(p => p.id));
+  for (let d = 1; d < 14; d++) assert.notDeepEqual(fortnight[d], fortnight[d - 1]);
+  assert.ok(new Set(fortnight.flat()).size >= 90, 'two weeks of puzzles barely repeat');
   assert.equal(new Set(PROMPTS.map(p => p.id)).size, PROMPTS.length, 'prompt ids are unique');
 });
 
