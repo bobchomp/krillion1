@@ -21,7 +21,7 @@ npm run dev
 
 Open `http://localhost:3051`. Wrangler runs a local Worker, SQLite-backed D1, and local R2 emulation. Their data stays in the ignored `.wrangler/` folder. The zero database identifier in `wrangler.jsonc` is deliberately a placeholder; local development works with it.
 
-The included independent sample bank is small and visibly labeled. Production can synchronize the current reference day's publicly exposed prompts and prepared answer tiers; these snapshots and production player records are **not** distributed with this repository. No player answers are sent to the reference service. If the reference is unavailable for a new day, a labeled sample bank keeps the game playable. This dependency can be disabled with `REFERENCE_SYNC=false`.
+Daily puzzles are generated from [Wikidata](https://www.wikidata.org) (CC0). `src/wikidata.mjs` holds the prompt library: each prompt is a SPARQL pattern, every matching item's English label and aliases are accepted answers, and items are ranked by Wikipedia sitelink count into Plankton (best-known 15%), Schooler (next 25%), Rare (next 30%) and Deep Cut (the rest), with one Deep Cut promoted to One in a Krillion. A date always draws the same seven prompts from seven different families. Nothing about players is sent to Wikidata. If Wikidata is unavailable, a labelled sample bank keeps the game playable. Generation can be disabled with `REFERENCE_SYNC=false`.
 
 ## Architecture
 
@@ -36,7 +36,7 @@ Cloudflare Worker: server timing, matching, scoring, ownership
  puzzles, runs, answers    snapshots + public asset namespace
 ```
 
-The server owns the score and round deadline. The essential `ok_player` cookie is HttpOnly, SameSite=Lax, and Secure over HTTPS. Answers are hidden until the dive is completed. Population comparisons use this service's completed daily dives. While a reference-synced day has fewer than 50 of them, `/api/review` instead returns an estimate computed from `https://krillion.io/api/answer-popularity` (refreshed at most hourly, cached in the `population_estimates` table, labelled as an estimate in the UI); it ignores missed answers and assumes rounds are independent, so it runs high and narrow. A small timed-submission network grace period does not allow late manual requests to revive a round.
+The server owns the score and round deadline. The essential `ok_player` cookie is HttpOnly, SameSite=Lax, and Secure over HTTPS. Answers are hidden until the dive is completed. Population comparisons use this service's completed daily dives. A small timed-submission network grace period does not allow late manual requests to revive a round.
 
 `src/config.mjs` holds public product facts. The Worker renders `/llms.txt`, `/pricing.md`, `/models.md`, and `/llms-full.txt` from those same facts; `npm run build` also generates matching checked-in documentation snapshots. There are no AI models, paid plans, credits, subscriptions, account login, or multiplayer in this release.
 
@@ -56,7 +56,7 @@ npm run db:remote
 npm run deploy
 ```
 
-To enable reference synchronization, set `REFERENCE_SYNC=true`; the first request for a new day can synchronize and cache its validated snapshot. Optional cron entries `5 4 * * *` and `5 5 * * *` cover New York midnight in both DST seasons. The date validator prevents mixing prompts and answer lists from different days.
+To enable daily puzzles, set `REFERENCE_SYNC=true`; the cron entries `5 4 * * *` and `5 5 * * *` build each New York day's puzzle once (a day that already has one is left alone), and the first request of a day builds it if the cron has not. `POST /api/admin/sync` with the admin token rebuilds today's puzzle on demand.
 
 For an optional authenticated manual refresh, set `ADMIN_TOKEN` using `npx wrangler secret put ADMIN_TOKEN --config wrangler.production.jsonc`, then POST `/api/admin/sync` with its Bearer token. This endpoint is unavailable when the secret is unset. Never commit tokens, `.dev.vars`, production binding configuration, SQLite files, or bucket dumps.
 

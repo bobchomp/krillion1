@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import worker, { validateReference, estimateDistribution } from '../src/worker.mjs';
+import worker from '../src/worker.mjs';
+import { PROMPTS, toPrompt, promptsFor, buildPuzzle } from '../src/wikidata.mjs';
 import { DEMO } from '../src/demo.mjs';
 import { SITE } from '../src/config.mjs';
 import { documents, aiLinks } from '../src/docs.mjs';
@@ -14,6 +15,7 @@ function database(){
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_pause.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0003_population_estimates.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0004_drop_population_estimates.sql',import.meta.url),'utf8'));
   const prepare=sql=>({
     bind(...args){
       const s=db.prepare(sql);
@@ -41,12 +43,6 @@ test('answer matching normalizes accents, uses known aliases and avoids short fu
   assert.equal(matchAnswer('Yttrum',DEMO.prompts[3].answers).correction,true);
   assert.equal(matchAnswer('xyz',DEMO.prompts[3].answers),null);
   assert.equal(matchAnswer('zzzzzzzzzz',DEMO.prompts[0].answers),null);
-});
-test('reference import validates date, question identity and tier whitelist',()=>{
-  const date='2026-10-17';const today={date,dayNumber:94,prompts:DEMO.prompts.map(({id,text})=>({id,text}))},reveal={date,prompts:structuredClone(DEMO.prompts)};
-  assert.equal(validateReference(today,reveal,date).prompts.length,7);
-  assert.throws(()=>validateReference(today,{...reveal,date:'2026-10-18'},date));
-  reveal.prompts[0].text='Different question';assert.throws(()=>validateReference(today,reveal,date));
 });
 test('seven rounds are scored on server; retries cannot duplicate points; other browsers cannot read the run',async()=>{
   const s=service();let{body:game}=await s.call('/api/start',{});const id=game.runId;
@@ -111,56 +107,6 @@ test('scheduled sync is skipped when REFERENCE_SYNC is not enabled', async () =>
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('answer popularity is converted into a 0-700 score distribution', () => {
-  const puzzle = { prompts: [
-    { id: 'p1', answers: [{ answer: 'Lion', tier: 'plankton' }, { answer: 'Ibex', tier: 'rare', aliases: ['Alpine ibex'] }] },
-    { id: 'p2', answers: [{ answer: 'Gnocchi', tier: 'plankton' }] },
-  ] };
-  const e = estimateDistribution(puzzle, { prompts: { p1: { lion: 2, 'Alpine ibex': 1, Ibex: 1, 'Not an answer': 50 }, p2: { Gnocchi: 7 } } });
-  assert.equal(e.answers, 7);
-  assert.equal(e.scores.length, 141);
-  assert.equal(e.scores[4], 0.5);   // 10 + 10
-  assert.equal(e.scores[14], 0.5);  // 60 + 10
-  assert.throws(() => estimateDistribution(puzzle, { prompts: { p1: { Lion: 1 } } }));
-});
-
-test('review uses a labelled krillion.io estimate until the day has its own players, and caches it hourly', async () => {
-  const realNow = Date.now, realFetch = globalThis.fetch;
-  const playDay = async (iso, popularity) => {
-    const fixed = Date.parse(iso); Date.now = () => fixed;
-    const date = etDate(fixed), s = service(); s.env.REFERENCE_SYNC = 'true';
-    await s.env.DB.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)').bind(date, 500, 'Reference snapshot from krillion.io', JSON.stringify({ ...DEMO, date, dayNumber: 500, source: 'Reference snapshot from krillion.io' })).run();
-    const calls = [];
-    globalThis.fetch = async url => { calls.push(String(url)); return popularity ? Response.json({ date, asOf: new Date(fixed).toISOString(), prompts: popularity }) : new Response('blocked', { status: 403 }); };
-    const { body: game } = await s.call('/api/start', {});
-    for (let i = 0; i < 7; i++) {
-      await s.call('/api/answer', { runId: game.runId, round: i, answer: DEMO.prompts[i].answers.find(a => a.tier === 'krillion').answer, confirm: true });
-      if (i < 6) await s.call('/api/next', { runId: game.runId });
-    }
-    return { s, game, calls, review: () => s.call('/api/review?run=' + game.runId) };
-  };
-  try {
-    const popularity = Object.fromEntries(DEMO.prompts.map(p => [p.id, { [p.answers.find(a => a.tier === 'plankton').answer]: 1000 }]));
-    const day = await playDay('2030-03-14T18:00:00Z', popularity);
-    const first = await day.review();
-    assert.equal(first.status, 200);
-    assert.equal(first.body.estimate.answers, 1000);
-    assert.equal(first.body.betterThan, 99);
-    assert.ok(Math.abs(first.body.dist[7] - 1) < 1e-6);
-    assert.match(day.calls[0], /^https:\/\/krillion\.io\/api\/answer-popularity\?date=2030-03-14$/);
-    await day.review();
-    assert.equal(day.calls.length, 1, 'a fresh estimate is reused within the hour');
-    day.s.env.DB.close();
-
-    const blocked = await playDay('2030-03-15T18:00:00Z', null);
-    const fallback = await blocked.review();
-    assert.equal(fallback.status, 200);
-    assert.equal(fallback.body.estimate, undefined);
-    assert.equal(fallback.body.betterThan, null);
-    blocked.s.env.DB.close();
-  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
-});
-
 test('admin stats are hidden without the token and count daily players only', async () => {
   const s = service();
   assert.equal((await s.call('/api/admin/stats')).status, 404);
@@ -187,40 +133,64 @@ test('Cloudflare Web Analytics loads only when a valid token is configured in pr
   assert.ok(homePage('en', { CF_ANALYTICS_TOKEN: '0123456789abcdef0123456789abcdef' }).includes(`data-cf-beacon='{"token":"0123456789abcdef0123456789abcdef"}'`));
 });
 
-test('oversized reference days are stored in R2, matched quickly and reviewed in capped slices', async () => {
+// Fake Wikidata: every prompt returns `count` items, best-known first, each with one alias.
+const wikidataRows = count => Response.json({ results: { bindings: Array.from({ length: count }, (_, i) => ({ label: { value: `Creature ${i}` }, links: { value: String(count - i) }, alts: { value: `beast number ${i} known by a deliberately long alternative name|c${i}` } })) } });
+
+test('Wikidata rows become ranked tiers with one gem, deduplicated aliases and no ID-only labels', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({ label: `Item ${i}`, links: 100 - i, aliases: [`Alt ${i}`, `Item ${i}`, i ? 'Item 0' : 'x'] }));
+  rows.push({ label: 'Q123', links: 500, aliases: [] }, { label: 'item 0', links: 1, aliases: [] });
+  const p = toPrompt({ id: 'test', text: 'Name an item' }, rows, '2030-01-01');
+  assert.equal(p.answers.length, 20);
+  assert.deepEqual(p.answers.slice(0, 3).map(a => a.tier), ['plankton', 'plankton', 'plankton']);
+  assert.equal(p.answers[3].tier, 'schooler');
+  assert.equal(p.answers.filter(a => a.tier === 'krillion').length, 1);
+  assert.ok(p.answers.findIndex(a => a.tier === 'krillion') >= 14, 'the gem is one of the least-known answers');
+  assert.match(p.answers.find(a => a.tier === 'krillion').quip, /^Only \d+ Wikipedia edition/);
+  assert.deepEqual(p.answers[5].aliases, ['Alt 5'], 'aliases that repeat the label or name another answer are dropped');
+  assert.throws(() => toPrompt({ id: 'tiny', text: 'x' }, rows.slice(0, 5), '2030-01-01'));
+});
+
+test('each date draws a stable, varied order of prompts', () => {
+  assert.deepEqual(promptsFor('2030-01-01').map(p => p.id), promptsFor('2030-01-01').map(p => p.id));
+  assert.notDeepEqual(promptsFor('2030-01-01').slice(0, 7).map(p => p.id), promptsFor('2030-01-02').slice(0, 7).map(p => p.id));
+  assert.equal(new Set(PROMPTS.map(p => p.id)).size, PROMPTS.length, 'prompt ids are unique');
+});
+
+test('a puzzle uses seven different families and skips prompts that fail', async () => {
+  let calls = 0;
+  const puzzle = await buildPuzzle('2030-01-01', 900, { query: async () => { if (calls++ === 0) throw new Error('timeout'); return Array.from({ length: 30 }, (_, i) => ({ label: `A${i}`, links: 30 - i, aliases: [] })); } });
+  assert.equal(puzzle.prompts.length, 7);
+  assert.deepEqual(puzzle.prompts.map(p => p.id), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+  const families = puzzle.prompts.map(p => PROMPTS.find(q => q.text === p.text).family);
+  assert.equal(new Set(families).size, 7);
+  assert.equal(calls, 8, 'one failed prompt was replaced by the next candidate');
+});
+
+test('the daily sync builds from Wikidata, stores large days in R2 and is not rebuilt by the cron', async () => {
   const realNow = Date.now, realFetch = globalThis.fetch;
   const fixed = Date.parse('2030-06-01T18:00:00Z'); Date.now = () => fixed;
   try {
-    const date = etDate(fixed), big = structuredClone(DEMO.prompts);
-    for (let n = 0; n < 30000; n++) big[1].answers.push({ answer: `Creature number ${n}`, tier: 'schooler', aliases: [`creature ${n} with a deliberately long alias to inflate the stored size`] });
-    const today = { date, dayNumber: 600, prompts: big.map(({ id, text }) => ({ id, text })) }, reveal = { date, prompts: big };
-    globalThis.fetch = async url => String(url).includes('/api/today') ? Response.json(today) : String(url).includes('/api/reveal') ? Response.json(reveal) : new Response('no', { status: 404 });
+    const date = etDate(fixed), requested = [];
+    globalThis.fetch = async (url, init) => { requested.push({ url: String(url), ua: init?.headers?.['User-Agent'] }); return wikidataRows(3000); };
     const s = service(), objects = new Map();
     s.env.REFERENCE_SYNC = 'true';
     s.env.BUCKET = { put: async (k, v) => { objects.set(k, v); }, get: async k => objects.has(k) ? { json: async () => JSON.parse(objects.get(k)) } : null };
     const { body: puzzle } = await s.call('/api/today');
     assert.equal(puzzle.sample, false);
+    assert.equal(puzzle.source, 'Daily puzzle generated from Wikidata');
+    assert.equal(puzzle.prompts.length, 7);
+    assert.ok(requested.every(r => r.url.startsWith('https://query.wikidata.org/sparql?query=') && /OpenKrillion/.test(r.ua)));
     const row = await s.env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date).first();
-    assert.ok(row.content.length < 5000, 'D1 keeps only questions and a pointer');
-    assert.equal(JSON.parse(row.content).stored, 'r2');
-    assert.ok(objects.get(`puzzles/${date}.json`).length > 1500000);
+    assert.equal(JSON.parse(row.content).stored, 'r2', 'a 21,000-answer day is kept in R2');
     const { body: game } = await s.call('/api/start', {});
-    for (let i = 0; i < 7; i++) {
-      const answer = i === 1 ? 'Creature number 29999' : big[i].answers[0].answer;
-      const r = await s.call('/api/answer', { runId: game.runId, round: i, answer, confirm: true });
-      assert.equal(r.status, 200);
-      if (i === 1) assert.equal(r.body.result.answer, 'Creature number 29999');
-      if (i < 6) await s.call('/api/next', { runId: game.runId });
-    }
-    const review = await s.call('/api/review?run=' + game.runId);
-    const sheet = review.body.prompts[1];
-    assert.equal(sheet.total, 30006);
-    assert.ok(sheet.answers.length <= 400 * 6 + 1);
-    assert.ok(sheet.answers.some(a => a.answer === 'Creature number 29999'), "the player's own answer is always listed");
-    assert.ok(sheet.answers.every(a => !a.aliases), 'aliases are not sent');
-    const search = await s.call(`/api/review?run=${game.runId}&prompt=1&q=${encodeURIComponent('number 2999')}`);
-    assert.equal(search.body.total, 11);
-    assert.ok(search.body.answers.every(a => a.answer.includes('number 2999')));
+    const hit = await s.call('/api/answer', { runId: game.runId, round: 0, answer: 'Creature 2999', confirm: true });
+    assert.equal(hit.body.result.answer, 'Creature 2999');
+    const alias = await s.call('/api/answer', { runId: game.runId, round: 1, answer: 'c17', confirm: true });
+    assert.equal(alias.status, 200);
+    const before = requested.length, waits = [];
+    await worker.scheduled({}, s.env, { waitUntil: p => waits.push(p) });
+    await Promise.all(waits);
+    assert.equal(requested.length, before, 'the cron leaves an existing day alone');
     s.env.DB.close();
   } finally { Date.now = realNow; globalThis.fetch = realFetch; }
 });

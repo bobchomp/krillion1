@@ -1,5 +1,4 @@
-// Independently assembled small seed bank. Live reference snapshots are fetched
-// into D1 at runtime, not distributed as part of the MIT code license.
+// Independently assembled fallback bank, used when the daily Wikidata puzzle cannot be built.
 const a = (answer, tier, aliases = []) => ({ answer, tier, aliases });
 export const DEMO = {
   dayNumber: 1, source: 'OpenKrillion sample bank',
